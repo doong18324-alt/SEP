@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>운동강도 계산기 | Karvonen Formula + RPE</title>
+<meta name="description" content="카보넨 공식 기반 운동강도 계산기 - 목표심박수 & RPE 연계 운동 처방">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Pretendard', 'Noto Sans KR', -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    background: linear-gradient(165deg, #f8f9ff 0%, #fff5f5 30%, #f0faf4 60%, #f5f8ff 100%);
+  }
+  @keyframes heartbeat {
+    0%, 100% { transform: scale(1); }
+    14% { transform: scale(1.2); }
+    28% { transform: scale(1); }
+    42% { transform: scale(1.15); }
+    56% { transform: scale(1); }
+  }
+  @keyframes slideUp { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+  @keyframes scaleIn { from { opacity:0; transform:scale(0.92); } to { opacity:1; transform:scale(1); } }
+
+  .app { display:flex; flex-direction:column; align-items:center; padding:0 0 40px; position:relative; }
+  .bg-blob { position:fixed; border-radius:50%; pointer-events:none; }
+  .bg-blob-1 { top:-120px; right:-120px; width:400px; height:400px; background:radial-gradient(circle,rgba(255,107,107,0.06),transparent 70%); }
+  .bg-blob-2 { bottom:-80px; left:-80px; width:350px; height:350px; background:radial-gradient(circle,rgba(51,154,240,0.06),transparent 70%); }
+
+  .header { text-align:center; padding:40px 20px 28px; }
+  .header-badge { display:inline-flex; align-items:center; gap:10px; margin-bottom:6px; }
+  .header-badge svg { animation:heartbeat 1s ease-in-out infinite; }
+  .header-badge span { font-size:12px; font-weight:700; letter-spacing:3px; color:#999; text-transform:uppercase; }
+  .header h1 { font-size:34px; font-weight:900; color:#1a1a2e; letter-spacing:-1.5px; line-height:1.2; margin:4px 0; }
+  .header p { font-size:14px; color:#999; font-weight:400; margin-top:6px; }
+
+  .container { width:100%; max-width:560px; padding:0 20px; }
+  .footer { margin-top:40px; font-size:12px; color:#bbb; text-align:center; padding:0 20px; }
+
+  .formula-box { background:rgba(255,255,255,0.8); backdrop-filter:blur(10px); border-radius:16px; padding:18px 20px; margin-bottom:20px; border:1.5px solid #e8eaf0; }
+  .formula-box .fl { font-size:13px; font-weight:600; color:#666; margin-bottom:8px; }
+  .formula-text { font-size:14px; font-weight:700; color:#444; padding:10px 16px; border-radius:10px; background:linear-gradient(135deg,#fff8e1,#fff3e0); border:1px solid #ffe0b2; line-height:1.6; }
+  .formula-sub { font-size:12px; color:#999; margin-top:6px; }
+
+  .input-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:20px; }
+  @media(max-width:520px){ .input-grid { grid-template-columns:1fr; } }
+  .input-group { display:flex; flex-direction:column; gap:6px; }
+  .input-group label { font-size:13px; font-weight:700; color:#555; }
+  .input-group input { padding:14px 16px; border-radius:14px; border:2px solid #e8eaf0; font-size:18px; font-weight:700; font-family:'Pretendard'; color:#333; background:#fff; outline:none; width:100%; transition:border 0.2s; }
+  .input-group input:focus { border-color:#667eea; }
+  .input-group input[type="text"] { font-size:15px; }
+  .input-helper { font-size:12px; color:#888; padding-left:4px; min-height:18px; }
+
+  .mode-toggle { display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#f1f3f7; border-radius:16px; padding:6px; margin-bottom:20px; }
+  .mode-btn { display:flex; align-items:center; justify-content:center; gap:8px; padding:14px 8px; border-radius:12px; background:transparent; color:#888; font-size:14px; font-weight:600; border:none; cursor:pointer; font-family:'Pretendard'; transition:all 0.3s; }
+  .mode-btn:hover { transform:translateY(-1px); }
+  .mode-btn.active { background:#fff; color:#333; box-shadow:0 2px 10px rgba(0,0,0,0.08); }
+
+  .slider-area { margin-bottom:20px; animation:slideUp 0.35s ease; }
+  .slider-display { text-align:center; margin-bottom:20px; }
+  .slider-display .val { font-size:56px; font-weight:900; letter-spacing:-3px; line-height:1; }
+  .slider-display .unit { font-size:28px; font-weight:600; }
+  .zone-badge { display:inline-block; margin-top:8px; padding:4px 16px; border-radius:20px; font-size:13px; font-weight:700; }
+  .slider-labels { display:flex; justify-content:space-between; font-size:11px; color:#bbb; font-weight:600; margin-bottom:6px; }
+  input[type=range] { -webkit-appearance:none; width:100%; height:8px; border-radius:4px; outline:none; background:linear-gradient(90deg,#339af0 0%,#51cf66 20%,#fcc419 50%,#ff6b6b 80%,#e03131 100%); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:28px; height:28px; border-radius:50%; background:#fff; border:3px solid #ee5a24; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,0.15); }
+  input[type=range]::-moz-range-thumb { width:28px; height:28px; border-radius:50%; background:#fff; border:3px solid #ee5a24; cursor:pointer; }
+
+  .preview-box { background:rgba(255,255,255,0.9); border-radius:14px; padding:16px 20px; margin-top:20px; border:1.5px solid #e8eaf0; }
+  .preview-row { display:flex; justify-content:space-between; align-items:center; }
+  .preview-row+.preview-row { margin-top:8px; }
+  .pv-label { font-size:13px; color:#888; }
+  .pv-val { font-size:24px; font-weight:800; color:#333; }
+  .pv-val-sm { font-size:16px; font-weight:700; color:#555; }
+
+  .rpe-hint { font-size:14px; color:#888; text-align:center; margin-bottom:16px; }
+  .rpe-list { display:flex; flex-direction:column; gap:8px; margin-bottom:8px; }
+  .rpe-card { display:grid; grid-template-columns:50px 1fr auto; align-items:center; gap:14px; padding:14px 18px; border-radius:14px; background:#fff; border:2px solid #eee; cursor:pointer; transition:all 0.25s cubic-bezier(.4,0,.2,1); }
+  .rpe-card:hover { transform:translateX(4px); }
+  .rpe-num { width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; background:#f5f5f5; color:#999; font-weight:800; font-size:18px; transition:all 0.25s; }
+  .rpe-feeling { font-weight:700; font-size:15px; color:#444; margin-bottom:2px; }
+  .rpe-desc { font-size:12.5px; color:#999; }
+  .rpe-pct { font-size:12px; font-weight:700; padding:4px 12px; border-radius:8px; background:#f0f0f0; color:#aaa; }
+
+  .calc-btn { width:100%; padding:18px; border-radius:16px; border:none; background:linear-gradient(135deg,#ff6b6b,#ee5a24); color:#fff; font-size:17px; font-weight:800; font-family:'Pretendard'; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:0 4px 20px rgba(238,90,36,0.25); cursor:pointer; transition:all 0.25s; margin-top:8px; }
+  .calc-btn:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 8px 25px rgba(0,0,0,0.15); }
+  .calc-btn:disabled { opacity:0.4; cursor:not-allowed; }
+  .calc-btn.dark { background:linear-gradient(135deg,#495057,#343a40); box-shadow:0 4px 20px rgba(0,0,0,0.15); }
+
+  .result { animation:scaleIn 0.4s cubic-bezier(.4,0,.2,1); }
+  .hero-card { border-radius:24px; padding:36px 28px; text-align:center; color:#fff; position:relative; overflow:hidden; margin-bottom:20px; }
+  .hero-card .blob { position:absolute; border-radius:50%; background:rgba(255,255,255,0.08); }
+  .hero-card .b1 { top:-50px; right:-50px; width:160px; height:160px; }
+  .hero-card .b2 { bottom:-30px; left:-30px; width:100px; height:100px; }
+
+  .stat-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:18px; }
+  .stat-card { background:#fff; border-radius:14px; padding:16px 12px; text-align:center; border:1.5px solid #eef0f5; }
+  .stat-label { font-size:11px; color:#999; font-weight:600; margin-bottom:6px; }
+  .stat-value { font-size:20px; font-weight:800; color:#333; }
+
+  .sec-card { background:#fff; border-radius:18px; padding:22px; margin-bottom:18px; border:1.5px solid #eef0f5; }
+  .sec-title { font-size:14px; font-weight:700; color:#444; margin-bottom:14px; }
+
+  .step-row { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px; margin-bottom:8px; background:#fafbfc; border:1px solid #f0f0f0; }
+  .step-num { width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; flex-shrink:0; background:#e9ecef; color:#999; }
+  .step-text { flex:1; font-size:13px; color:#666; }
+  .step-result { font-size:14px; font-weight:800; flex-shrink:0; color:#555; }
+
+  .rpe-match { display:flex; align-items:center; gap:16px; padding:14px 18px; border-radius:14px; }
+  .rpe-match-num { width:56px; height:56px; border-radius:16px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:24px; font-weight:900; }
+  .rpe-match-feeling { font-weight:800; font-size:17px; margin-bottom:2px; }
+
+  .ex-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+  .ex-stat { padding:12px 16px; border-radius:12px; background:#f8f9fc; border:1px solid #eee; }
+  .ex-stat .el { font-size:11px; color:#999; margin-bottom:4px; }
+  .ex-stat .ev { font-size:16px; font-weight:800; color:#333; }
+  .ex-tags { display:flex; flex-wrap:wrap; gap:8px; }
+  .ex-tag { padding:8px 16px; border-radius:10px; font-size:13px; font-weight:600; }
+
+  .ref-row { display:grid; grid-template-columns:42px 42px 1fr 80px; align-items:center; gap:10px; padding:10px 14px; border-radius:12px; margin-bottom:4px; background:#fafbfc; border:1px solid #f0f0f0; }
+
+  .action-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+  .action-btn { padding:16px; border-radius:14px; color:#fff; font-size:15px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px; border:none; cursor:pointer; font-family:'Pretendard'; transition:all 0.2s; }
+  .action-btn:hover { transform:translateY(-1px); filter:brightness(1.05); }
+  .action-btn.ab-print { background:linear-gradient(135deg,#228be6,#1864ab); box-shadow:0 4px 16px rgba(24,100,171,0.25); }
+  .action-btn.ab-pdf { background:linear-gradient(135deg,#40c057,#2b8a3e); box-shadow:0 4px 16px rgba(43,138,62,0.25); }
+
+  /* Prescription */
+  .prescription { max-width:600px; margin:0 auto; background:#fff; border-radius:20px; border:2px solid #ddd; overflow:hidden; }
+  .rx-hd { background:linear-gradient(135deg,#1a1a2e,#2d2d5e); color:#fff; padding:28px 32px; position:relative; overflow:hidden; }
+  .rx-hd .blob { position:absolute; top:-30px; right:-30px; width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,0.04); }
+  .rx-body { padding:24px 32px 32px; }
+  .rx-patient { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:24px; padding:16px 20px; border-radius:14px; background:#f8f9fc; border:1px solid #eee; }
+  .rx-plb { font-size:11px; color:#999; font-weight:600; margin-bottom:4px; }
+  .rx-pv { font-size:16px; font-weight:800; color:#333; }
+  .rx-target { text-align:center; padding:24px; border-radius:16px; margin-bottom:20px; }
+  .rx-stitle { font-size:13px; font-weight:700; color:#555; margin-bottom:10px; }
+  .rx-steps { padding:14px 18px; border-radius:12px; background:#fafbfc; border:1px solid #eee; font-size:13px; color:#666; line-height:2.2; margin-bottom:20px; }
+  .rx-exgrid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; }
+  .rx-excard { padding:14px 16px; border-radius:12px; background:#f8f9fc; border:1px solid #eee; }
+  .rx-tags { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px; }
+  .rx-tag { padding:7px 14px; border-radius:8px; font-size:13px; font-weight:600; }
+  .rx-table { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:20px; }
+  .rx-table th { padding:8px 10px; font-weight:700; color:#888; border-bottom:2px solid #eee; font-size:11px; background:#f5f6fa; }
+  .rx-table td { padding:8px 10px; border-bottom:1px solid #f0f0f0; }
+  .rx-caution { padding:14px 18px; border-radius:12px; background:#fff8e1; border:1px solid #ffe0b2; font-size:12.5px; color:#8d6e00; line-height:1.8; margin-bottom:16px; }
+  .rx-ft { display:flex; justify-content:space-between; align-items:flex-end; padding-top:16px; border-top:1px solid #eee; }
+  .rx-ft-left { font-size:11px; color:#bbb; line-height:1.6; }
+  .rx-ft-sign { font-size:11px; color:#999; margin-bottom:4px; }
+  .rx-ft-line { border-bottom:1px solid #ccc; width:140px; height:1px; }
+
+  @media print {
+    body { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; background:#fff !important; }
+    .no-print { display:none !important; }
+    .print-only { display:block !important; }
+    .prescription { border:none; }
+  }
+  .print-only { display:none; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bg-blob bg-blob-1"></div>
+  <div class="bg-blob bg-blob-2"></div>
+
+  <header class="header no-print">
+    <div class="header-badge">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="#ee5a24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+      <span>Karvonen Formula</span>
+    </div>
+    <h1>운동강도 계산기</h1>
+    <p>카보넨 공식 기반 · 목표심박수 &amp; RPE 연계 · 운동 처방전 출력</p>
+  </header>
+
+  <div class="container">
+    <!-- INPUT SCREEN -->
+    <div id="inputScreen" class="no-print">
+      <div class="formula-box">
+        <div class="fl">📐 카보넨 공식 (Karvonen Formula)</div>
+        <div class="formula-text">목표심박수 = (최대심박수 - 안정시심박수) × 운동강도(%) + 안정시심박수</div>
+        <div class="formula-sub">THR = (HR<sub>max</sub> - HR<sub>rest</sub>) × %Intensity + HR<sub>rest</sub> &nbsp;|&nbsp; HR<sub>max</sub> = 220 - 나이</div>
+      </div>
+
+      <div class="input-grid">
+        <div class="input-group">
+          <label>대상자 이름</label>
+          <input type="text" id="inpName" placeholder="홍길동">
+        </div>
+        <div class="input-group">
+          <label>나이 (세)</label>
+          <input type="number" id="inpAge" placeholder="65" inputmode="numeric">
+          <div class="input-helper" id="helpMax"></div>
+        </div>
+        <div class="input-group">
+          <label>안정시 심박수 (bpm)</label>
+          <input type="number" id="inpRest" placeholder="70" inputmode="numeric">
+          <div class="input-helper" id="helpHRR"></div>
+        </div>
+      </div>
+
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="btnHR" onclick="setMode('hr')"><span style="font-size:18px">❤️</span><span>심박수 기반</span></button>
+        <button class="mode-btn" id="btnRPE" onclick="setMode('rpe')"><span style="font-size:18px">🧠</span><span>주관적 감정 기반</span></button>
+      </div>
+
+      <div id="hrPanel" class="slider-area">
+        <div class="slider-display">
+          <div style="font-size:14px;color:#888;margin-bottom:8px">원하는 운동강도를 선택하세요</div>
+          <div class="val" id="sVal" style="color:#2b8a3e">60<span class="unit">%</span></div>
+          <div class="zone-badge" id="sBadge" style="background:#f0fff4;color:#2b8a3e">💪 중강도</div>
+        </div>
+        <div class="slider-labels"><span>50%</span><span>60%</span><span>70%</span><span>80%</span><span>90%</span><span>100%</span></div>
+        <input type="range" id="slider" min="50" max="100" value="60" oninput="onSlider(this.value)">
+        <div class="preview-box hidden" id="hrPrev">
+          <div class="preview-row"><span class="pv-label">예상 목표심박수</span><span class="pv-val" id="hrPrevTHR"></span></div>
+          <div class="preview-row"><span class="pv-label">대응 RPE</span><span class="pv-val-sm" id="hrPrevRPE"></span></div>
+        </div>
+      </div>
+
+      <div id="rpePanel" class="hidden">
+        <div class="rpe-hint">현재 느끼는 운동 자각도를 선택하세요</div>
+        <div class="rpe-list" id="rpeList"></div>
+        <div class="preview-box hidden" id="rpePrev">
+          <div class="preview-row"><span class="pv-label">해당 강도의 목표심박수</span><span class="pv-val" id="rpePrevTHR"></span></div>
+        </div>
+      </div>
+
+      <button class="calc-btn" id="calcBtn" onclick="doCalc()" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        운동강도 계산하기
+      </button>
+    </div>
+
+    <!-- RESULT SCREEN -->
+    <div id="resultScreen" class="hidden"></div>
+  </div>
+
+  <footer class="footer no-print">운동강도 계산기 · Karvonen Formula + RPE | 광주보건대학교 AI스포츠테크연구센터</footer>
+</div>
+
+<script>
+var RPE=[
+  {hr:100,rpe:20,f:"최대로 힘들다",d:"탈진하기 전, 1분 이내",z:"고강도"},
+  {hr:90,rpe:19,f:"최대로 힘들다",d:"극도로 힘듦, 1~2분 운동 가능",z:"고강도"},
+  {hr:80,rpe:17,f:"매우 힘들다",d:"5~10분 운동 가능, 대화 어려움",z:"고강도"},
+  {hr:70,rpe:15,f:"힘들다",d:"숨이 가쁨, 15~20분 운동 가능",z:"고강도"},
+  {hr:60,rpe:13,f:"약간 힘들다",d:"30~45분 운동 가능, 대화 가능",z:"중강도"},
+  {hr:50,rpe:11,f:"편하다",d:"호흡 약간 빨라짐, 1~2시간 가능",z:"저강도"}
+];
+var Z={
+  "고강도":{g:"linear-gradient(135deg,#ff6b6b,#ee5a24)",i:"🔥",c:"#ee5a24",l:"#fff5f5",m:"#ffcdd2"},
+  "중강도":{g:"linear-gradient(135deg,#51cf66,#2b8a3e)",i:"💪",c:"#2b8a3e",l:"#f0fff4",m:"#c8e6c9"},
+  "저강도":{g:"linear-gradient(135deg,#339af0,#1864ab)",i:"🌿",c:"#1864ab",l:"#f0f7ff",m:"#bbdefb"}
+};
+var EX={
+  "고강도":{e:["고강도 인터벌 트레이닝 (HIIT)","스프린트","크로스핏","언덕 달리기","타바타 운동"],fr:"주 2~3회",du:"20~30분",w:"충분한 준비운동 필수, 심혈관 질환자 주의"},
+  "중강도":{e:["조깅 / 러닝","수영","자전거 타기","에어로빅","등산"],fr:"주 3~5회",du:"30~60분",w:"점진적 운동량 증가 원칙 준수"},
+  "저강도":{e:["걷기 / 파워 워킹","스트레칭 / 요가","가벼운 자전거","태극권","수중 걷기"],fr:"주 5~7회",du:"30~60분",w:"관절 보호에 유의, 고령자에게 적합"}
+};
+
+var mode="hr", selRPE=null, intensity=60;
+
+function $(id){return document.getElementById(id)}
+function gAge(){return parseInt($("inpAge").value)||0}
+function gRest(){return parseInt($("inpRest").value)||0}
+function hMax(){return 220-gAge()}
+function hRR(){return hMax()-gRest()}
+function karv(p){return Math.round(gRest()+hRR()*p/100)}
+function gZone(p){return p>=70?"고강도":p>=60?"중강도":"저강도"}
+function mRPE(p){var b=RPE[RPE.length-1];RPE.forEach(function(r){if(Math.abs(r.hr-p)<=Math.abs(b.hr-p))b=r});return b}
+function canC(){return gAge()>0&&gRest()>0&&(mode==="hr"||selRPE!==null)}
+function today(){var d=new Date();return d.getFullYear()+"."+String(d.getMonth()+1).padStart(2,"0")+"."+String(d.getDate()).padStart(2,"0")}
+
+function updateH(){
+  var a=gAge(),r=gRest();
+  $("helpMax").innerHTML=a>0?"HR<sub>max</sub>: <strong>"+hMax()+" bpm</strong>":"";
+  $("helpHRR").innerHTML=(a>0&&r>0)?"HRR: <strong>"+hRR()+" bpm</strong>":"";
+  updatePrev();
+  $("calcBtn").disabled=!canC();
+}
+
+function setMode(m){
+  mode=m; selRPE=null;
+  $("btnHR").className="mode-btn"+(m==="hr"?" active":"");
+  $("btnRPE").className="mode-btn"+(m==="rpe"?" active":"");
+  $("hrPanel").className=m==="hr"?"slider-area":"hidden";
+  $("rpePanel").className=m==="rpe"?"":"hidden";
+  buildRPE(); updatePrev(); $("calcBtn").disabled=!canC();
+}
+
+function onSlider(v){
+  intensity=parseInt(v);
+  var z=gZone(intensity),zm=Z[z];
+  $("sVal").innerHTML=intensity+'<span class="unit">%</span>';
+  $("sVal").style.color=zm.c;
+  $("sBadge").textContent=zm.i+" "+z;
+  $("sBadge").style.background=zm.l;
+  $("sBadge").style.color=zm.c;
+  updatePrev();
+}
+
+function updatePrev(){
+  if(mode==="hr"&&gAge()>0&&gRest()>0){
+    $("hrPrev").className="preview-box";
+    $("hrPrevTHR").textContent=karv(intensity)+" bpm";
+    var r=mRPE(intensity);
+    $("hrPrevRPE").textContent="RPE "+r.rpe+" — "+r.f;
+  }else{$("hrPrev").className="preview-box hidden";}
+  if(mode==="rpe"&&selRPE!==null&&gAge()>0&&gRest()>0){
+    var it=RPE.find(function(r){return r.rpe===selRPE});
+    $("rpePrev").className="preview-box";
+    $("rpePrevTHR").textContent=karv(it.hr)+" bpm";
+  }else{$("rpePrev").className="preview-box hidden";}
+  $("calcBtn").disabled=!canC();
+}
+
+function buildRPE(){
+  var list=$("rpeList");list.innerHTML="";
+  RPE.forEach(function(item){
+    var z=Z[item.z],sel=selRPE===item.rpe;
+    var card=document.createElement("div");
+    card.className="rpe-card";
+    card.style.background=sel?z.l:"#fff";
+    card.style.borderColor=sel?z.c:"#eee";
+    if(sel)card.style.boxShadow="0 4px 20px "+z.c+"22";
+    card.innerHTML='<div class="rpe-num" style="'+(sel?"background:"+z.g+";color:#fff":"")+'">'+item.rpe+'</div><div><div class="rpe-feeling" style="color:'+(sel?z.c:"#444")+'">'+item.f+'</div><div class="rpe-desc">'+item.d+'</div></div><div class="rpe-pct" style="'+(sel?"background:"+z.m+";color:"+z.c:"")+'">'+item.hr+'%</div>';
+    card.onclick=function(){selRPE=item.rpe;buildRPE();updatePrev()};
+    list.appendChild(card);
+  });
+}
+
+function doCalc(){
+  if(!canC())return;
+  var pct,rpeItem;
+  if(mode==="hr"){pct=intensity;rpeItem=mRPE(pct);}
+  else{rpeItem=RPE.find(function(r){return r.rpe===selRPE});pct=rpeItem.hr;}
+  var thr=karv(pct),tL=karv(Math.max(pct-5,50)),tH=karv(Math.min(pct+5,100));
+  var zone=mode==="hr"?gZone(pct):rpeItem.z;
+  showRes({thr:thr,tL:tL,tH:tH,zone:zone,pct:pct,rpe:rpeItem});
+}
+
+function showRes(D){
+  $("inputScreen").className="hidden";
+  var el=$("resultScreen");el.className="result";
+  var z=Z[D.zone],ex=EX[D.zone];
+  var age=gAge(),rest=gRest(),mx=hMax(),rr=hRR(),name=$("inpName").value||"미입력";
+  var mt=mode==="hr"?"운동강도 "+D.pct+"%":"RPE "+D.rpe.rpe+" — "+D.rpe.f;
+
+  var refR="",rxR="";
+  RPE.forEach(function(item){
+    var t=Math.round(rest+rr*item.hr/100),zz=Z[item.z],cur=item.rpe===D.rpe.rpe;
+    refR+='<div class="ref-row" style="'+(cur?"background:"+zz.l+";border:2px solid "+zz.c+";font-weight:700":"")+'"><div style="font-size:14px;font-weight:800;text-align:center;color:'+zz.c+'">RPE '+item.rpe+'</div><div style="font-size:13px;color:#888;text-align:center">'+item.hr+'%</div><div style="font-size:13px;color:'+(cur?zz.c:"#666")+'">'+item.f+'</div><div style="font-size:15px;font-weight:800;text-align:right;color:'+(cur?zz.c:"#555")+'">'+t+' bpm</div></div>';
+    rxR+='<tr style="'+(cur?"background:"+zz.l+";font-weight:700":"")+'"><td style="color:'+zz.c+';font-weight:700">'+item.z+'</td><td>'+item.rpe+'</td><td>'+item.f+'</td><td style="text-align:center">'+item.hr+'%</td><td style="text-align:center;font-weight:800;color:'+(cur?zz.c:"#444")+'">'+t+' bpm</td></tr>';
+  });
+  var tags="",rxTags="";
+  ex.e.forEach(function(e){
+    tags+='<div class="ex-tag" style="background:'+z.l+';color:'+z.c+';border:1px solid '+z.c+'22">'+e+'</div>';
+    rxTags+='<span class="rx-tag" style="background:'+z.l+';color:'+z.c+';border:1px solid '+z.c+'22">'+e+'</span>';
+  });
+
+  el.innerHTML=
+    '<div class="hero-card no-print" style="background:'+z.g+'"><div class="blob b1"></div><div class="blob b2"></div><div style="font-size:14px;font-weight:600;opacity:.85;margin-bottom:4px">'+z.i+' '+D.zone+'</div><div style="font-size:13px;opacity:.7;margin-bottom:16px">'+mt+'</div><div style="font-size:16px;opacity:.8;margin-bottom:4px">목표 심박수</div><div style="font-size:64px;font-weight:900;line-height:1;letter-spacing:-3px">'+D.thr+'<span style="font-size:24px;font-weight:600;margin-left:4px">bpm</span></div><div style="margin-top:10px;font-size:14px;opacity:.75">목표 범위: '+D.tL+' ~ '+D.tH+' bpm</div></div>'+
+
+    '<div class="stat-grid no-print"><div class="stat-card"><div class="stat-label">나이</div><div class="stat-value">'+age+'세</div></div><div class="stat-card"><div class="stat-label">최대심박수</div><div class="stat-value">'+mx+' bpm</div></div><div class="stat-card"><div class="stat-label">여유심박수</div><div class="stat-value">'+rr+' bpm</div></div></div>'+
+
+    '<div class="sec-card no-print"><div class="sec-title">📐 카보넨 공식 계산 과정</div>'+
+    '<div class="step-row"><div class="step-num">1</div><div class="step-text">최대심박수 = 220 - '+age+'</div><div class="step-result">'+mx+' bpm</div></div>'+
+    '<div class="step-row"><div class="step-num">2</div><div class="step-text">여유심박수 = '+mx+' - '+rest+'</div><div class="step-result">'+rr+' bpm</div></div>'+
+    '<div class="step-row" style="background:'+z.l+';border:1.5px solid '+z.c+'33"><div class="step-num" style="background:'+z.g+';color:#fff">3</div><div class="step-text">목표심박수 = '+rest+' + ('+rr+' × '+D.pct/100+')</div><div class="step-result" style="color:'+z.c+'">'+D.thr+' bpm</div></div></div>'+
+
+    '<div class="sec-card no-print"><div class="sec-title">🧠 대응 RPE (운동자각도)</div><div class="rpe-match" style="background:'+z.l+';border:1.5px solid '+z.c+'33"><div class="rpe-match-num" style="background:'+z.g+';box-shadow:0 4px 16px '+z.c+'33">'+D.rpe.rpe+'</div><div><div class="rpe-match-feeling" style="color:'+z.c+'">"'+D.rpe.f+'"</div><div style="font-size:13px;color:#888">'+D.rpe.d+'</div></div></div></div>'+
+
+    '<div class="sec-card no-print"><div class="sec-title">🏃 추천 운동</div><div class="ex-grid"><div class="ex-stat"><div class="el">📅 운동 빈도</div><div class="ev">'+ex.fr+'</div></div><div class="ex-stat"><div class="el">⏱ 운동 시간</div><div class="ev">'+ex.du+'</div></div></div><div class="ex-tags">'+tags+'</div></div>'+
+
+    '<div class="sec-card no-print"><div class="sec-title">📊 전체 운동강도별 목표심박수 (RPE 연계)</div>'+refR+'</div>'+
+
+    '<div class="action-grid no-print"><button class="action-btn ab-print" onclick="doPrint()">🖨️ 처방전 인쇄</button><button class="action-btn ab-pdf" onclick="doPDF()">📄 PDF 저장</button></div>'+
+    '<button class="calc-btn dark no-print" onclick="doReset()">↩ 다시 계산하기</button>'+
+
+    '<div id="rxWrap" class="print-only" style="margin-top:30px"><div class="prescription"><div class="rx-hd"><div class="blob"></div><div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:11px;font-weight:600;letter-spacing:3px;opacity:.6;margin-bottom:6px;text-transform:uppercase">Exercise Prescription</div><div style="font-size:24px;font-weight:900;letter-spacing:-0.5px">운동 처방전</div></div><div style="text-align:right;font-size:12px;opacity:.7;line-height:1.8">발행일: '+today()+'<br>카보넨 공식 기반</div></div></div>'+
+    '<div class="rx-body"><div class="rx-patient"><div><div class="rx-plb">대상자</div><div class="rx-pv">'+name+'</div></div><div><div class="rx-plb">나이</div><div class="rx-pv">'+age+'세</div></div><div><div class="rx-plb">안정시 심박수</div><div class="rx-pv">'+rest+' bpm</div></div></div>'+
+    '<div class="rx-target" style="background:'+z.l+';border:2px solid '+z.c+'33"><div style="font-size:12px;font-weight:600;color:'+z.c+';margin-bottom:2px">'+z.i+' '+D.zone+' 운동</div><div style="font-size:13px;color:#888;margin-bottom:10px">운동강도 '+D.pct+'% | RPE '+D.rpe.rpe+' ('+D.rpe.f+')</div><div style="font-size:48px;font-weight:900;line-height:1;color:'+z.c+'">'+D.thr+' <span style="font-size:20px;font-weight:600">bpm</span></div><div style="font-size:14px;color:#666;margin-top:8px;font-weight:600">목표 심박수 범위: '+D.tL+' ~ '+D.tH+' bpm</div></div>'+
+    '<div class="rx-stitle">📐 산출 근거 (Karvonen Formula)</div><div class="rx-steps">① 최대심박수(HR<sub>max</sub>) = 220 - '+age+' = <strong>'+mx+' bpm</strong><br>② 여유심박수(HRR) = '+mx+' - '+rest+' = <strong>'+rr+' bpm</strong><br>③ 목표심박수(THR) = '+rest+' + ('+rr+' × '+D.pct/100+') = <strong style="color:'+z.c+'">'+D.thr+' bpm</strong></div>'+
+    '<div class="rx-stitle">🏃 운동 처방 내용</div><div class="rx-exgrid"><div class="rx-excard"><div style="font-size:11px;color:#999;margin-bottom:4px">📅 운동 빈도</div><div style="font-size:16px;font-weight:800;color:#333">'+ex.fr+'</div></div><div class="rx-excard"><div style="font-size:11px;color:#999;margin-bottom:4px">⏱ 운동 시간</div><div style="font-size:16px;font-weight:800;color:#333">'+ex.du+'</div></div></div>'+
+    '<div class="rx-stitle">✅ 추천 운동 종목</div><div class="rx-tags">'+rxTags+'</div>'+
+    '<div class="rx-stitle">📊 전체 운동강도별 목표심박수</div><table class="rx-table"><thead><tr><th style="text-align:left">강도</th><th style="text-align:left">RPE</th><th style="text-align:left">감정</th><th style="text-align:center">HR%</th><th style="text-align:center">목표심박수</th></tr></thead><tbody>'+rxR+'</tbody></table>'+
+    '<div class="rx-caution"><strong>⚠️ 주의사항:</strong> '+ex.w+'. 운동 중 흉통, 호흡곤란, 어지러움 등 이상 증상 발생 시 즉시 운동을 중단하고 전문의와 상담하십시오.</div>'+
+    '<div class="rx-ft"><div class="rx-ft-left">광주보건대학교 AI스포츠테크연구센터<br>Karvonen Formula + RPE 기반</div><div style="text-align:right"><div class="rx-ft-sign">처방자 서명</div><div class="rx-ft-line"></div></div></div></div></div></div>';
+}
+
+function doPrint(){
+  var w=document.getElementById("rxWrap");
+  w.style.display="block";
+  setTimeout(function(){window.print()},200);
+}
+function doPDF(){
+  var w=document.getElementById("rxWrap");
+  w.style.display="block";
+  setTimeout(function(){
+    alert("인쇄 대화상자에서 '대상'(Destination)을\n'PDF로 저장'으로 선택해주세요.");
+    window.print();
+  },200);
+}
+function doReset(){
+  $("resultScreen").className="hidden";
+  $("resultScreen").innerHTML="";
+  $("inputScreen").className="no-print";
+}
+
+$("inpAge").addEventListener("input",updateH);
+$("inpRest").addEventListener("input",updateH);
+buildRPE();
+</script>
+</body>
+</html>
